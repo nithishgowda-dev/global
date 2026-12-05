@@ -1,0 +1,36 @@
+{
+  "version": "2026.12.1",
+  "description": "Primary clinical threshold rules for GRAMHEALTH AI health tracking. Secondary ML (IsolationForest) never overrides these rules. Every message advises discussing with a doctor and never states a diagnosis.",
+  "guidelines": {
+    "bp": "WHO HEARTS Technical Package (2021) & MoHFW NPCDCS Guidelines",
+    "sugar": "ICMR Guidelines for Management of Type 2 Diabetes (2018)",
+    "temperature": "MoHFW Fever & Primary Care Clinical Protocol",
+    "spo2": "WHO Pulse Oximetry Training Manual & MoHFW Clinical Protocol",
+    "weight": "ICMR Dietary & Nutrition Guidelines (2020)"
+  },
+  "blood_pressure": {
+    "urgent_high_systolic": 180,
+    "urgent_high_diastolic": 120,
+    "caution_high_systolic": 140,
+    "caution_high_diastolic": 90,
+    "caution_low_systolic": 90,
+    "caution_low_diastolic": 60
+  },
+  "blood_sugar": {
+    "urgent_low_mg_dl": 54.0,
+    "caution_low_mg_dl": 70.0,
+    "urgent_high_mg_dl": 300.0,
+    "fasting_caution_high_mg_dl": 126.0,
+    "post_meal_caution_high_mg_dl": 200.0,
+    "random_caution_high_mg_dl": 200.0
+  },
+  "temperature": {
+    "urgent_high_c": 39.5,
+    "urgent_low_c": 35.0,
+    "caution_high_c": 38.0
+  },
+  "spo2": {
+    "urgent_low_pct": 90,
+    "caution_low_pct": 94
+  }
+}

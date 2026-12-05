@@ -1,0 +1,68 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-gramhealth}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gramhealth_dev_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-gramhealth}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres-init.sql:/docker-entrypoint-initdb.d/01-pgvector.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-gramhealth} -d ${POSTGRES_DB:-gramhealth}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-gramhealth}:${POSTGRES_PASSWORD:-gramhealth_dev_pass}@postgres:5432/${POSTGRES_DB:-gramhealth}
+      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost","http://localhost:5173"]}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-replace-with-secure-64-char-random-secret-in-production}
+      ENCRYPTION_KEY_B64: ${ENCRYPTION_KEY_B64:-MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+      HASH_PEPPER: ${HASH_PEPPER:-replace-with-secure-random-pepper-in-production}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      LLM_PROVIDER: ${LLM_PROVIDER:-demo}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-demo}
+      SMS_PROVIDER: ${SMS_PROVIDER:-demo}
+      SERVER_VOICE_ENABLED: ${SERVER_VOICE_ENABLED:-false}
+      OSM_LIVE_REQUESTS_ENABLED: ${OSM_LIVE_REQUESTS_ENABLED:-false}
+      STORAGE_DIR: /data/vault
+    volumes:
+      - vaultdata:/data/vault
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: ""
+    restart: unless-stopped
+    depends_on:
+      - api
+
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    depends_on:
+      - api
+      - frontend
+    ports:
+      - "80:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+
+volumes:
+  pgdata:
+  vaultdata:
+  caddy_data:
