@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { KeyRound, Smartphone } from 'lucide-react';
+import { KeyRound, Smartphone, UserPlus } from 'lucide-react';
 import { BigActionButton, Card, PageHeader } from '../components/ui/DesignSystem';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
@@ -18,6 +18,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [totp, setTotp] = useState('');
   const [error, setError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const routeByRole = (role: string) => {
     if (role === 'doctor') return '/dashboard/doctor';
@@ -28,25 +29,67 @@ export default function LoginPage() {
 
   const handlePhoneLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setError('');
+    setIsSubmitting(true);
     try {
       const user = await loginPhone(phone, phonePassword);
       setRole(user.role);
       navigate(routeByRole(user.role));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleStaffLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setError('');
+    setIsSubmitting(true);
     try {
       const user = await loginStaff(email, password, totp || undefined);
       setRole(user.role);
       navigate(routeByRole(user.role));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Staff login failed');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const quickDemoPhoneLogin = async (demoPhone: string, demoPin: string) => {
+    setTab('phone');
+    setPhone(demoPhone);
+    setPhonePassword(demoPin);
+    setError('');
+    setIsSubmitting(true);
+    try {
+      const user = await loginPhone(demoPhone, demoPin);
+      setRole(user.role);
+      navigate(routeByRole(user.role));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Demo login failed');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const quickDemoStaffLogin = async (demoEmail: string, demoPass: string) => {
+    setTab('staff');
+    setEmail(demoEmail);
+    setPassword(demoPass);
+    setError('');
+    setIsSubmitting(true);
+    try {
+      const user = await loginStaff(demoEmail, demoPass);
+      setRole(user.role);
+      navigate(routeByRole(user.role));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Demo staff login failed');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -78,7 +121,18 @@ export default function LoginPage() {
         </button>
       </div>
 
-      {error && <p role="alert" className="mb-3 rounded-xl bg-red-100 p-3 font-semibold text-red-900">{error}</p>}
+      {error && (
+        <div role="alert" className="mb-3 rounded-xl bg-red-100 p-3 text-sm font-semibold text-red-900">
+          <p>{error}</p>
+          <p className="mt-1 font-normal">
+            First time using your own mobile number?{' '}
+            <Link to="/register" className="font-bold underline">
+              Create a new account
+            </Link>{' '}
+            or use one of the demo logins below.
+          </p>
+        </div>
+      )}
 
       {tab === 'phone' ? (
         <form onSubmit={handlePhoneLogin} className="space-y-4">
@@ -152,12 +206,70 @@ export default function LoginPage() {
           </div>
           <BigActionButton
             type="submit"
+            disabled={isSubmitting}
             icon={<KeyRound className="h-5 w-5" />}
             label={t('nav.login')}
             className="w-full"
           />
         </form>
       )}
+
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 text-sm">
+        <span className="text-slate-600">New to GRAMHEALTH AI?</span>
+        <Link
+          to="/register"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-primary px-3 py-1.5 font-bold text-primary hover:bg-mint"
+        >
+          <UserPlus className="h-4 w-4" aria-hidden="true" />
+          Create Account
+        </Link>
+      </div>
+
+      <div className="mt-4 rounded-xl border border-emerald-200 bg-mint/60 p-3 text-xs text-slate-700">
+        <p className="mb-2 font-bold text-primary">Quick Demo Accounts (1-Click Login):</p>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={() => void quickDemoPhoneLogin('+919000000001', '1234')}
+            className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1 font-semibold text-primary hover:bg-emerald-50"
+          >
+            Patient (+919000000001 / 1234)
+          </button>
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={() => void quickDemoPhoneLogin('+919000000003', '1234')}
+            className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1 font-semibold text-primary hover:bg-emerald-50"
+          >
+            ASHA (+919000000003 / 1234)
+          </button>
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={() => void quickDemoPhoneLogin('+919000000004', '1234')}
+            className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1 font-semibold text-primary hover:bg-emerald-50"
+          >
+            Caregiver (+919000000004 / 1234)
+          </button>
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={() => void quickDemoStaffLogin('doctor@gramhealth.demo', 'DoctorPass123!')}
+            className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1 font-semibold text-primary hover:bg-emerald-50"
+          >
+            Doctor (Demo)
+          </button>
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={() => void quickDemoStaffLogin('admin@gramhealth.demo', 'AdminPass123!')}
+            className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1 font-semibold text-primary hover:bg-emerald-50"
+          >
+            Admin (Demo)
+          </button>
+        </div>
+      </div>
     </Card>
   );
 }

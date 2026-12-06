@@ -24,6 +24,10 @@ test.describe('GRAMHEALTH AI Playwright E2E Smoke Suite', () => {
 
     await page.goto('/facilities');
     await expect(page.getByText(/^Unverified$/i)).toBeVisible();
+    const districtSelect = page.getByLabel(/Select district/i);
+    await expect(districtSelect.locator('option')).toHaveCount(32);
+    await districtSelect.selectOption('Mysuru');
+    await expect(page.getByText(/Mysuru District Government Hospital/i)).toBeVisible();
 
     await page.goto('/analytics');
     await expect(page.getByText(/^Suppressed$/i)).toBeVisible();
@@ -46,5 +50,20 @@ test.describe('GRAMHEALTH AI Playwright E2E Smoke Suite', () => {
       await aiLangSelect.selectOption(code);
       await expect(page.getByText(heading)).toBeVisible();
     }
+  });
+
+  test('Government Schemes display and switch across all 6 languages cleanly', async ({ page }) => {
+    await page.goto('/schemes');
+    const schemeLangSelect = page.getByLabel(/Schemes Language|योजना भाषा|ಯೋಜನೆ ಭಾಷೆ|திட்ட மொழி|పథకం భాష|പദ്ധതി ഭാഷ/i);
+
+    await schemeLangSelect.selectOption('kn-IN');
+    await expect(page.getByText(/ಸರ್ಕಾರಿ ಆರೋಗ್ಯ ಯೋಜನೆಗಳು/)).toBeVisible();
+    await expect(page.getByText(/ಆಯುಷ್ಮಾನ್ ಭಾರತ್ - ಪಿಎಂ-ಜಯ್/)).toBeVisible();
+
+    await page.getByRole('button', { name: /ಎಲ್ಲಾ 6 ಭಾಷೆಗಳು/ }).first().click();
+    await expect(page.getByText(/आयुष्मान भारत - प्रधानमंत्री जन आरोग्य योजना/).first()).toBeVisible();
+    await expect(page.getByText(/ஆயுஷ்மான் பாரத் - பிஎம்-ஜெய்/).first()).toBeVisible();
+    await expect(page.getByText(/ఆయుష్మాన్ భారత్ - పిఎం-జయ్/).first()).toBeVisible();
+    await expect(page.getByText(/ആയുഷ്മാൻ ഭാരത് - പി.എം-ജയ്/).first()).toBeVisible();
   });
 });

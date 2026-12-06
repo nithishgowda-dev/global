@@ -62,8 +62,8 @@ def verify_otp(payload: OtpVerifyIn, request: Request, response: Response, db: S
     check_rate_limit(f"otp_ver:{ip}", limit=10, window_seconds=60)
     auth_service.consume_otp(db, payload.phone, payload.otp, payload.purpose)
 
-    phone_hash = crypto_service.hash_identifier(payload.phone)
-    user = db.query(User).filter(User.phone_hash == phone_hash, User.is_deleted.is_(False)).first()
+    hashes = auth_service.phone_lookup_hashes(payload.phone)
+    user = db.query(User).filter(User.phone_hash.in_(hashes), User.is_deleted.is_(False)).first()
     if not user or user.role not in ("patient", "caregiver", "health_worker"):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account not found for phone OTP")
     if not user.is_active:

@@ -7,6 +7,7 @@ class ChatMessageIn(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     language: Literal["en-IN", "hi-IN", "kn-IN", "ta-IN", "te-IN", "ml-IN"] = "en-IN"
     session_id: str | None = Field(default=None, max_length=36)
+    history: list[str] = Field(default_factory=list, max_length=10)
 
 
 class CitationOut(BaseModel):

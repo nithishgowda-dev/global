@@ -4,7 +4,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(env_file=(".env", "../.env"), env_file_encoding="utf-8", extra="ignore")
 
     APP_ENV: str = "development"
     APP_NAME: str = "GRAMHEALTH AI"
@@ -31,9 +31,12 @@ class Settings(BaseSettings):
     EMBEDDING_PROVIDER: str = "demo"
     RAG_CONFIDENCE_THRESHOLD: float = 0.25
     GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_EMBEDDING_MODEL: str = "text-embedding-004"
     OPENAI_API_KEY: str = ""
     ANTHROPIC_API_KEY: str = ""
     SERVER_VOICE_ENABLED: bool = False
+    MEDLINEPLUS_LIVE_ENABLED: bool = False
     OSM_LIVE_REQUESTS_ENABLED: bool = False
     OSM_USER_AGENT: str = "GramHealthAI/0.2 (https://gramhealth.example; contact=admin@gramhealth.demo)"
 

@@ -22,7 +22,94 @@ from app.db.models import (
     ReferenceRange,
     User,
 )
+from app.services.osm_service import KARNATAKA_DISTRICT_CENTROIDS
 from app.db.session import SessionLocal, engine
+from scripts.scheme_translations import SCHEME_I18N, SCHEME_METADATA
+
+
+def ensure_multilingual_schemes(db: Session) -> int:
+    """Ensure all 5 core GovernmentScheme rows exist and carry 6-language translations."""
+    existing_by_slug = {s.slug: s for s in db.query(GovernmentScheme).all()}
+    updated = 0
+    for slug, t in SCHEME_I18N.items():
+        scheme = existing_by_slug.get(slug)
+        if not scheme:
+            meta = SCHEME_METADATA[slug]
+            scheme = GovernmentScheme(
+                slug=slug,
+                title_i18n=dict(t["title"]),
+                summary_i18n=dict(t["summary"]),
+                eligibility_i18n=dict(t["eligibility"]),
+                benefits_i18n=dict(t["benefits"]),
+                level=meta["level"],
+                state_name=meta["state_name"],
+                official_url=meta["official_url"],
+                publisher=meta["publisher"],
+                last_checked_at=date(2026, 11, 20),
+            )
+            db.add(scheme)
+        else:
+            scheme.title_i18n = dict(t["title"])
+            scheme.summary_i18n = dict(t["summary"])
+            scheme.eligibility_i18n = dict(t["eligibility"])
+            scheme.benefits_i18n = dict(t["benefits"])
+        updated += 1
+    if updated:
+        db.commit()
+    return updated
+
+
+def ensure_karnataka_district_facilities(db: Session) -> int:
+    """Ensure every one of the 31 Karnataka districts has baseline seeded facilities."""
+    now = datetime.now(timezone.utc)
+    existing_districts = {
+        (row[0] or "").strip().lower()
+        for row in db.query(HealthcareFacility.district).distinct().all()
+    }
+    added = 0
+    for dist_name, (lat, lon, _label) in KARNATAKA_DISTRICT_CENTROIDS.items():
+        if dist_name.lower() in existing_districts:
+            continue
+        db.add_all(
+            [
+                HealthcareFacility(
+                    name=f"{dist_name} District Government Hospital",
+                    facility_type="govt_hospital",
+                    address=f"District Hospital Road, {dist_name}",
+                    district=dist_name,
+                    state="Karnataka",
+                    latitude=lat,
+                    longitude=lon,
+                    phone="108",
+                    emergency_capable=True,
+                    open_24x7=True,
+                    services=["Emergency", "General Medicine", "Maternal Care"],
+                    verified=True,
+                    last_verified_at=now,
+                    source="Karnataka State Health Portal (Seed)",
+                ),
+                HealthcareFacility(
+                    name=f"{dist_name} Rural Primary Health Centre (PHC)",
+                    facility_type="phc",
+                    address=f"Taluk Main Road, {dist_name}",
+                    district=dist_name,
+                    state="Karnataka",
+                    latitude=round(lat + 0.045, 4),
+                    longitude=round(lon + 0.045, 4),
+                    phone="104",
+                    emergency_capable=True,
+                    open_24x7=False,
+                    services=["OPD", "Immunization", "ANC"],
+                    verified=True,
+                    last_verified_at=now,
+                    source="NHM Facility Registry (Seed)",
+                ),
+            ]
+        )
+        added += 2
+    if added:
+        db.commit()
+    return added
 
 
 def seed_all(db: Session | None = None) -> dict:
@@ -33,7 +120,14 @@ def seed_all(db: Session | None = None) -> dict:
 
     try:
         if db.query(User).filter(User.email == "admin@gramhealth.demo").first():
-            return {"status": "already_seeded", "patients": db.query(PatientProfile).count()}
+            added_facilities = ensure_karnataka_district_facilities(db)
+            updated_schemes = ensure_multilingual_schemes(db)
+            return {
+                "status": "already_seeded",
+                "patients": db.query(PatientProfile).count(),
+                "karnataka_facilities_added": added_facilities,
+                "multilingual_schemes_updated": updated_schemes,
+            }
 
         now = datetime.now(timezone.utc)
         rng = random.Random(42)
@@ -520,6 +614,8 @@ def seed_all(db: Session | None = None) -> dict:
         ]
         db.add_all(camps)
         db.commit()
+        ensure_karnataka_district_facilities(db)
+        ensure_multilingual_schemes(db)
         return {"status": "seeded", "patients": db.query(PatientProfile).count()}
     finally:
         if own_session:

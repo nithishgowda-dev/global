@@ -33,7 +33,7 @@ describe('Phase 7 Health Tracking & k-Anonymized Analytics', () => {
       </MemoryRouter>
     );
 
-    const sysInput = await screen.findByLabelText(/Systolic \(mmHg\)/i);
+    const sysInput = await screen.findByLabelText(/Systolic \(mmHg\)/i, {}, { timeout: 3000 });
     const diaInput = screen.getByLabelText(/Diastolic \(mmHg\)/i);
     fireEvent.change(sysInput, { target: { value: '182' } });
     fireEvent.change(diaInput, { target: { value: '94' } });

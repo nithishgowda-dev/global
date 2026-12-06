@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, MapPin, Phone, Search } from 'lucide-react';
 import { Badge, BigActionButton, Card, PageHeader } from '../components/ui/DesignSystem';
-import { MOCK_FACILITIES } from '../data/mockData';
+import { KARNATAKA_DISTRICTS, MOCK_FACILITIES } from '../data/mockData';
 import { useApp } from '../context/AppContext';
 import { apiFetch } from '../api/client';
 
@@ -69,10 +69,8 @@ export default function FacilityFinderPage() {
 
     apiFetch<FacilityItem[]>(`/api/v1/facilities?${params.toString()}`)
       .then((res) => {
-        if (res.length) {
-          setItems(res);
-          setUsingFallback(false);
-        }
+        setItems(res);
+        setUsingFallback(false);
       })
       .catch(() => setUsingFallback(true));
   }, [district, typeFilter, emergencyOnly, refCoords, isOffline]);
@@ -108,9 +106,10 @@ export default function FacilityFinderPage() {
       const L = await import('leaflet');
       await import('leaflet/dist/leaflet.css');
       if (cancelled || !mapContainerRef.current) return;
-      const centerLat = refCoords?.lat ?? filtered[0]?.latitude ?? 12.5218;
-      const centerLng = refCoords?.lng ?? filtered[0]?.longitude ?? 76.8951;
-      mapInstance = L.map(mapContainerRef.current).setView([centerLat, centerLng], 11);
+      const centerLat = refCoords?.lat ?? filtered[0]?.latitude ?? 14.5204;
+      const centerLng = refCoords?.lng ?? filtered[0]?.longitude ?? 75.7224;
+      const zoomLevel = district !== 'All' || refCoords ? 11 : 7;
+      mapInstance = L.map(mapContainerRef.current).setView([centerLat, centerLng], zoomLevel);
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; OpenStreetMap contributors',
       }).addTo(mapInstance);
@@ -130,7 +129,7 @@ export default function FacilityFinderPage() {
       cancelled = true;
       mapInstance?.remove();
     };
-  }, [lowDataMode, filtered, refCoords]);
+  }, [lowDataMode, filtered, refCoords, district]);
 
   return (
     <div className="space-y-6">
@@ -146,7 +145,7 @@ export default function FacilityFinderPage() {
             aria-label="Enter village, town, or district"
             value={placeQuery}
             onChange={(e) => setPlaceQuery(e.target.value)}
-            placeholder="Search village/town (e.g., Mandya, Maddur, Hassan)"
+            placeholder="Search village/town or Karnataka district (e.g., Mandya, Mysuru, Belagavi, Kalaburagi)"
             className="flex-1 min-w-[220px] rounded-xl border border-slate-300 px-4 py-3"
           />
           <BigActionButton type="submit" icon={<Search className="h-4 w-4" />} label="Set Reference Location" />
@@ -165,10 +164,12 @@ export default function FacilityFinderPage() {
             onChange={(e) => setDistrict(e.target.value)}
             className="rounded-xl border border-slate-300 px-4 py-3"
           >
-            <option value="All">All Districts</option>
-            <option value="Mandya">Mandya</option>
-            <option value="Hassan">Hassan</option>
-            <option value="Tumkur">Tumkur</option>
+            <option value="All">All Districts (Karnataka - 31 Districts)</option>
+            {KARNATAKA_DISTRICTS.map((distName) => (
+              <option key={distName} value={distName}>
+                {distName}
+              </option>
+            ))}
           </select>
           <select
             aria-label="Filter facility type"
@@ -208,6 +209,11 @@ export default function FacilityFinderPage() {
       )}
 
       <div className="space-y-3">
+        {filtered.length === 0 && (
+          <Card>
+            <p className="text-slate-600">No facilities found matching the selected filters.</p>
+          </Card>
+        )}
         {filtered.map((f) => (
           <Card key={f.id}>
             <div className="flex flex-wrap items-start justify-between gap-3">

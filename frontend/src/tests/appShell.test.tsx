@@ -113,6 +113,8 @@ describe('GRAMHEALTH AI Phase 1 & 2 UI Shell, Auth & Safety Checks', () => {
     renderAt('/login');
     expect(await screen.findByLabelText(/PIN or Password/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Send OTP/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Create Account/i })).toHaveAttribute('href', '/register');
+    expect(screen.getByRole('button', { name: /Patient \(\+919000000001 \/ 1234\)/i })).toBeInTheDocument();
   });
 
   it('supports all 6 Indian languages in ChatbotPage AI module', async () => {
@@ -132,7 +134,7 @@ describe('GRAMHEALTH AI Phase 1 & 2 UI Shell, Auth & Safety Checks', () => {
         code: 'hi-IN',
         heading: /सत्यापित स्वास्थ्य सहायक/,
         bpPrompt: 'बीपी कैसे कम करें',
-        bpReply: /डेमो मोड.*नमक/,
+        bpReply: /सत्यापित.*नमक/,
         redFlagPrompt: 'मुझे सीने में दर्द है',
         redFlagReply: /खतरे का संकेत मिला/,
         refusalReply: /मेरे पास इस विषय पर सत्यापित जानकारी नहीं है/,
@@ -141,7 +143,7 @@ describe('GRAMHEALTH AI Phase 1 & 2 UI Shell, Auth & Safety Checks', () => {
         code: 'kn-IN',
         heading: /ಪರಿಶೀಲಿಸಿದ ಆರೋಗ್ಯ ಸಹಾಯಕ/,
         bpPrompt: 'ರಕ್ತದೊತ್ತಡ ಕಡಿಮೆ ಮಾಡುವುದು ಹೇಗೆ',
-        bpReply: /ಡೆಮೊ ಮೋಡ್.*ಉಪ್ಪು/,
+        bpReply: /ಪರಿಶೀಲಿಸಿದ.*ಉಪ್ಪು/,
         redFlagPrompt: 'ನನಗೆ ಎದೆ ನೋವು ಇದೆ',
         redFlagReply: /ತುರ್ತು ಅಪಾಯದ ಸೂಚನೆ/,
         refusalReply: /ನನ್ನ ಬಳಿ ಈ ವಿಷಯದ ಬಗ್ಗೆ ಪರಿಶೀಲಿಸಿದ ಮಾಹಿತಿ ಇಲ್ಲ/,
@@ -150,7 +152,7 @@ describe('GRAMHEALTH AI Phase 1 & 2 UI Shell, Auth & Safety Checks', () => {
         code: 'ta-IN',
         heading: /சரிபார்க்கப்பட்ட சுகாதார உதவியாளர்/,
         bpPrompt: 'இரத்த அழுத்தம் குறைப்பது எப்படி',
-        bpReply: /டெமோ நிலை.*உப்பு/,
+        bpReply: /சரிபார்க்கப்பட்ட.*உப்பு/,
         redFlagPrompt: 'எனக்கு நெஞ்சு வலி',
         redFlagReply: /AI அழைக்கப்படவில்லை/,
         refusalReply: /இதைப் பற்றி சரிபார்க்கப்பட்ட தகவல் என்னிடம் இல்லை/,
@@ -159,7 +161,7 @@ describe('GRAMHEALTH AI Phase 1 & 2 UI Shell, Auth & Safety Checks', () => {
         code: 'te-IN',
         heading: /ధృవీకరించబడిన ఆరోగ్య సహాయకుడు/,
         bpPrompt: 'రక్తపోటు తగ్గించడం ఎలా',
-        bpReply: /డెమో మోడ్.*ఉప్పు/,
+        bpReply: /ధృవీకరించబడిన.*ఉప్పు/,
         redFlagPrompt: 'నాకు ఛాతీ నొప్పి ఉంది',
         redFlagReply: /ప్రమాద హెచ్చరిక గుర్తించబడింది/,
         refusalReply: /దీనిపై నా వద్ద ధృవీకరించబడిన సమాచారం లేదు/,
@@ -168,7 +170,7 @@ describe('GRAMHEALTH AI Phase 1 & 2 UI Shell, Auth & Safety Checks', () => {
         code: 'ml-IN',
         heading: /പരിശോധിച്ച ആരോഗ്യ സഹായി/,
         bpPrompt: 'രക്തസമ്മർദ്ദം എങ്ങനെ കുറയ്ക്കാം',
-        bpReply: /ഡെമോ മോഡ്.*ഉപ്പ്/,
+        bpReply: /പരിശോധിച്ച.*ഉപ്പ്/,
         redFlagPrompt: 'എനിക്ക് നെഞ്ചുവേദന ഉണ്ട്',
         redFlagReply: /അടിയന്തര അപകട സൂചന/,
         refusalReply: /ഇതിനെക്കുറിച്ച് എന്റെ പക്കൽ പരിശോധിച്ച വിവരങ്ങളില്ല/,
@@ -177,7 +179,7 @@ describe('GRAMHEALTH AI Phase 1 & 2 UI Shell, Auth & Safety Checks', () => {
         code: 'en-IN',
         heading: /Verified Health Assistant/,
         bpPrompt: 'how to reduce blood pressure',
-        bpReply: /Demo mode.*salt/i,
+        bpReply: /Verified health guidance.*salt/i,
         redFlagPrompt: 'chest pain',
         redFlagReply: /RED FLAG DETECTED/,
         refusalReply: /I don't have verified information on this/,
@@ -224,5 +226,41 @@ describe('GRAMHEALTH AI Phase 1 & 2 UI Shell, Auth & Safety Checks', () => {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'मुझे बुखार है' } });
     fireEvent.submit(screen.getByRole('textbox').closest('form')!);
     expect((await screen.findAllByText(/मच्छरदानी का उपयोग करें/)).length).toBeGreaterThanOrEqual(1);
+
+    // Common human illnesses work cleanly without "Demo mode" wording in replies
+    fireEvent.change(aiLangSelect, { target: { value: 'en-IN' } });
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'I have headache and acidity' } });
+    fireEvent.submit(screen.getByRole('textbox').closest('form')!);
+    expect((await screen.findAllByText(/Verified (WHO|NHP India) guidance/i)).length).toBeGreaterThanOrEqual(1);
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'i have a leg pain' } });
+    fireEvent.submit(screen.getByRole('textbox').closest('form')!);
+    expect((await screen.findAllByText(/Rest the painful leg/i)).length).toBeGreaterThanOrEqual(1);
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'i have dry cough' } });
+    fireEvent.submit(screen.getByRole('textbox').closest('form')!);
+    expect((await screen.findAllByText(/For dry cough, sore throat, or viral colds/i)).length).toBeGreaterThanOrEqual(1);
+
+    expect(screen.queryByText(/Demo mode: Ask a general health question/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Demo mode \(not real AI\):/i)).not.toBeInTheDocument();
+  });
+
+  it('supports manual ON and OFF toggle for Verified Health Assistant', async () => {
+    renderAt('/chat');
+    const toggleBtn = await screen.findByRole('switch', { name: /Assistant: ON/i });
+    expect(toggleBtn).toHaveAttribute('aria-checked', 'true');
+
+    // Switch OFF -> input & send disabled, OFF notice shown
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByText(/Verified Health Assistant is turned OFF/i)).toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Send/i })).toBeDisabled();
+
+    // Switch back ON via banner action -> input & send enabled again
+    fireEvent.click(screen.getByRole('button', { name: /Turn Assistant ON/i }));
+    expect(screen.getByRole('switch', { name: /Assistant: ON/i })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('textbox')).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Send/i })).toBeEnabled();
   });
 });

@@ -212,24 +212,24 @@ def test_pii_redaction_and_prompt_injection_stripping():
 
 
 @pytest.mark.parametrize(
-    ("lang", "bp_query", "demo_prefix", "red_flag_query", "emergency_marker"),
+    ("lang", "bp_query", "verified_prefix", "red_flag_query", "emergency_marker"),
     [
-        ("en-IN", "How do I manage high blood pressure safely?", "Demo mode", "I have chest pain", "112"),
-        ("hi-IN", "उच्च रक्तचाप कैसे कम करें?", "डेमो मोड", "मुझे सीने में दर्द है", "112"),
-        ("kn-IN", "ಅಧಿಕ ರಕ್ತದೊತ್ತಡ ನಿಯಂತ್ರಣ ಹೇಗೆ?", "ಡೆಮೋ ಮೋಡ್", "ನನಗೆ ಎದೆ ನೋವು ಇದೆ", "112"),
-        ("ta-IN", "உயர் இரத்த அழுத்தம் கட்டுப்படுத்துவது எப்படி?", "டெமோ முறை", "எனக்கு நெஞ்சு வலி உள்ளது", "112"),
-        ("te-IN", "అధిక రక్తపోటు నియంత్రణ ఎలా?", "డెమో మోడ్", "నాకు ఛాతీ నొప్పి ఉంది", "112"),
-        ("ml-IN", "ഉയർന്ന രക്തസമ്മർദ്ദം എങ്ങനെ നിയന്ത്രിക്കാം?", "ഡെമോ മോഡ്", "എനിക്ക് നെഞ്ചുവേദന ഉണ്ട്", "112"),
+        ("en-IN", "How do I manage high blood pressure safely?", "Verified", "I have chest pain", "112"),
+        ("hi-IN", "उच्च रक्तचाप कैसे कम करें?", "सत्यापित", "मुझे सीने में दर्द है", "112"),
+        ("kn-IN", "ಅಧಿಕ ರಕ್ತದೊತ್ತಡ ನಿಯಂತ್ರಣ ಹೇಗೆ?", "ಪರಿಶೀಲಿಸಿದ", "ನನಗೆ ಎದೆ ನೋವು ಇದೆ", "112"),
+        ("ta-IN", "உயர் இரத்த அழுத்தம் கட்டுப்படுத்துவது எப்படி?", "சரிபார்க்கப்பட்ட", "எனக்கு நெஞ்சு வலி உள்ளது", "112"),
+        ("te-IN", "అధిక రక్తపోటు నియంత్రణ ఎలా?", "ధృవీకరించబడిన", "నాకు ఛాతీ నొప్పి ఉంది", "112"),
+        ("ml-IN", "ഉയർന്ന രക്തസമ്മർദ്ദം എങ്ങനെ നിയന്ത്രിക്കാം?", "പരിശോധിച്ച", "എനിക്ക് നെഞ്ചുവേദന ഉണ്ട്", "112"),
     ],
 )
 def test_multilingual_ai_rag_triage_and_refusal(
-    test_ctx, capsys, lang, bp_query, demo_prefix, red_flag_query, emergency_marker
+    test_ctx, capsys, lang, bp_query, verified_prefix, red_flag_query, emergency_marker
 ):
     client = test_ctx["client"]
     ingest_seed_knowledge(test_ctx["db"])
     pat_csrf = _login_phone(client, "+919000000001", capsys)
 
-    # 1. Verified topic query returns native-language summary + verified citation
+    # 1. Verified topic query returns native-language summary + verified citation (no "Demo mode" wording)
     ok = client.post(
         "/api/v1/chat/message",
         headers={"X-CSRF-Token": pat_csrf},
@@ -238,7 +238,8 @@ def test_multilingual_ai_rag_triage_and_refusal(
     assert ok.status_code == 200
     body = ok.json()
     assert body["red_flag_triggered"] is False
-    assert demo_prefix in body["reply"]
+    assert verified_prefix in body["reply"]
+    assert "Demo mode" not in body["reply"]
     assert len(body["citations"]) >= 1
     assert body["citations"][0]["publisher"] in {"WHO", "MoHFW"}
     assert set(body["translations"].keys()) == {"en-IN", "hi-IN", "kn-IN", "ta-IN", "te-IN", "ml-IN"}
@@ -294,3 +295,177 @@ def test_phonetic_indian_input_matches_triage_and_rag(test_ctx, capsys):
     assert rag_body["red_flag_triggered"] is False
     assert rag_body["citations"][0]["publisher"] == "NCDC"
     assert set(rag_body["translations"].keys()) == {"en-IN", "hi-IN", "kn-IN", "ta-IN", "te-IN", "ml-IN"}
+
+
+def test_broad_human_illness_coverage_with_verified_sources(test_ctx, capsys):
+    client = test_ctx["client"]
+    res_ingest = ingest_seed_knowledge(test_ctx["db"])
+    assert res_ingest["chunks_upserted"] >= 180
+    pat_csrf = _login_phone(client, "+919000000001", capsys)
+
+    illness_queries = [
+        ("cold cough sore throat", "MoHFW"),
+        ("i have dry cough", "MoHFW"),
+        ("throat pain", "MoHFW"),
+        ("i have a leg pain", "WHO"),
+        ("leg pain and swelling", "WHO"),
+        ("dizzy and weak", "NHM"),
+        ("headache migraine pain", "WHO"),
+        ("stomach acidity gastritis", "NHP_India"),
+        ("skin fungal rash", "NHP_India"),
+        ("urine burning uti kidney", "NHP_India"),
+        ("anemia low hemoglobin", "NHM"),
+        ("asthma inhaler wheezing", "WHO"),
+        ("dog bite rabies first aid", "NCDC"),
+        ("mental stress anxiety 14416", "MoHFW"),
+    ]
+    for query, expected_pub in illness_queries:
+        r = client.post(
+            "/api/v1/chat/message",
+            headers={"X-CSRF-Token": pat_csrf},
+            json={"message": query, "language": "en-IN"},
+        )
+        assert r.status_code == 200
+        body = r.json()
+        assert len(body["citations"]) >= 1
+        assert body["citations"][0]["publisher"] == expected_pub
+        assert "Demo mode" not in body["reply"]
+        assert set(body["translations"].keys()) == {"en-IN", "hi-IN", "kn-IN", "ta-IN", "te-IN", "ml-IN"}
+
+
+def test_gemini_api_adapter_redacts_pii_and_serves_public_and_auth_chat(test_ctx, monkeypatch):
+    from app.core.config import get_settings
+
+    client = test_ctx["client"]
+    ingest_seed_knowledge(test_ctx["db"])
+
+    captured_calls: list[dict] = []
+
+    class FakeResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {"text": "Drink warm water, rest, and consult your PHC doctor if fever continues."}
+                            ]
+                        }
+                    }
+                ]
+            }
+
+    def fake_httpx_post(url, headers=None, json=None, timeout=None):
+        captured_calls.append({"url": url, "headers": headers, "json": json})
+        return FakeResp()
+
+    monkeypatch.setattr("app.services.llm_adapter.httpx.post", fake_httpx_post)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-fake-key-for-unit-test")
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    get_settings.cache_clear()
+    try:
+        # 1. Guest / public chat endpoint reaches Gemini API with PII redacted
+        pub = client.post(
+            "/api/v1/chat/public",
+            json={"message": "I have fever, call me at 9876543210", "language": "en-IN"},
+        )
+        assert pub.status_code == 200
+        pub_body = pub.json()
+        assert pub_body["llm_provider_used"] == "gemini"
+        assert pub_body["demo_mode"] is False
+        assert "Gemini API" in (pub_body["third_party_provider_note"] or "")
+        assert len(captured_calls) == 1
+        sent_payload = captured_calls[0]["json"]["contents"][0]["parts"][0]["text"]
+        assert "9876543210" not in sent_payload
+        assert "[PHONE_REDACTED]" in sent_payload
+        assert captured_calls[0]["headers"]["x-goog-api-key"] == "test-fake-key-for-unit-test"
+
+        # 2. Red flag still runs BEFORE Gemini and never triggers an external API call
+        before_count = len(captured_calls)
+        rf = client.post(
+            "/api/v1/chat/public",
+            json={"message": "I have chest pain", "language": "kn-IN"},
+        )
+        assert rf.status_code == 200
+        assert rf.json()["red_flag_triggered"] is True
+        assert len(captured_calls) == before_count
+    finally:
+        get_settings.cache_clear()
+
+
+def test_ai_synthesis_followup_and_medlineplus_fallback(test_ctx, monkeypatch):
+    from app.core.config import get_settings
+
+    client = test_ctx["client"]
+    ingest_res = ingest_seed_knowledge(test_ctx["db"])
+    assert ingest_res["chunks_upserted"] >= 250
+
+    # 1. Newly expanded illness topics resolve cleanly with structured AI care steps
+    for q, pubs in [
+        ("I have PCOS and irregular periods", {"NHP_India", "MoHFW"}),
+        ("bleeding piles hemorrhoids pain", {"NHP_India"}),
+        ("mouth ulcer burning tongue", {"MoHFW", "NHP_India"}),
+        ("sciatica nerve pain in leg", {"WHO"}),
+    ]:
+        r = client.post("/api/v1/chat/public", json={"message": q, "language": "en-IN"})
+        assert r.status_code == 200
+        body = r.json()
+        assert body["citations"][0]["publisher"] in pubs
+        assert "Recommended care steps:" in body["reply"]
+
+    # 2. Follow-up question uses conversation history to maintain context
+    follow = client.post(
+        "/api/v1/chat/public",
+        json={
+            "message": "what food or drink should I eat?",
+            "language": "en-IN",
+            "history": ["I have loose motion and diarrhea"],
+        },
+    )
+    assert follow.status_code == 200
+    assert follow.json()["citations"][0]["publisher"] == "NHM"
+    assert "ORS" in follow.json()["reply"] or "water" in follow.json()["reply"].lower()
+
+    # 3. NIH MedlinePlus fallback handles uncommon medical topics when enabled, while refusing non-health prompts
+    sample_xml = """<?xml version="1.0" encoding="UTF-8"?>
+    <nlmSearchResult>
+      <list>
+        <document url="https://medlineplus.gov/bellspalsy.html">
+          <content name="title">Bell's Palsy</content>
+          <content name="FullSummary">&lt;p&gt;Bell's palsy causes sudden temporary weakness in facial muscles. Most people recover within a few months. Prompt medical evaluation rules out stroke and protects eye moisture.&lt;/p&gt;</content>
+        </document>
+      </list>
+    </nlmSearchResult>"""
+
+    class FakeXmlResp:
+        text = sample_xml
+
+        def raise_for_status(self):
+            return None
+
+    monkeypatch.setattr("app.services.llm_adapter.httpx.get", lambda *a, **kw: FakeXmlResp())
+    monkeypatch.setenv("MEDLINEPLUS_LIVE_ENABLED", "true")
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    get_settings.cache_clear()
+    try:
+        uncommon = client.post(
+            "/api/v1/chat/public",
+            json={"message": "What is bell palsy facial nerve illness?", "language": "en-IN"},
+        )
+        assert uncommon.status_code == 200
+        u_body = uncommon.json()
+        assert u_body["llm_provider_used"] == "medlineplus"
+        assert u_body["citations"][0]["publisher"] == "NIH MedlinePlus"
+        assert "Bell's Palsy" in u_body["reply"]
+
+        non_health = client.post(
+            "/api/v1/chat/public",
+            json={"message": "quantum physics superconductor xyzzy", "language": "en-IN"},
+        )
+        assert non_health.status_code == 200
+        assert non_health.json()["reply"] == REFUSAL_MESSAGE
+    finally:
+        get_settings.cache_clear()

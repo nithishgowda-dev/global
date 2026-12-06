@@ -11,7 +11,14 @@ from app.schemas.community import (
     GeocodeResultOut,
     OverpassImportIn,
 )
-from app.services.osm_service import DISTRICT_CENTROIDS, fetch_overpass_facilities, geocode_place, haversine_km
+from app.services.osm_service import (
+    DISTRICT_CENTROIDS,
+    KARNATAKA_DISTRICT_CENTROIDS,
+    canonical_district_name,
+    fetch_overpass_facilities,
+    geocode_place,
+    haversine_km,
+)
 
 router = APIRouter(prefix="/facilities", tags=["facilities"])
 
@@ -41,6 +48,15 @@ def _to_out(f: HealthcareFacility, ref_lat: float | None, ref_lng: float | None)
     )
 
 
+@router.get("/districts")
+def list_karnataka_districts():
+    """Return all 31 official districts of Karnataka with reference coordinates."""
+    return [
+        {"name": name, "state": "Karnataka", "latitude": lat, "longitude": lon}
+        for name, (lat, lon, _label) in KARNATAKA_DISTRICT_CENTROIDS.items()
+    ]
+
+
 @router.get("", response_model=list[FacilityOut])
 def list_facilities(
     district: str | None = Query(default=None),
@@ -51,8 +67,10 @@ def list_facilities(
     db: Session = Depends(get_db),
 ):
     q = db.query(HealthcareFacility)
+    canonical_dist: str | None = None
     if district and district.lower() != "all":
-        q = q.filter(HealthcareFacility.district.ilike(f"%{district.strip()}%"))
+        canonical_dist = canonical_district_name(district)
+        q = q.filter(HealthcareFacility.district.ilike(f"%{canonical_dist}%"))
     if facility_type and facility_type.lower() != "all":
         q = q.filter(HealthcareFacility.facility_type == facility_type)
     if emergency_only:
@@ -60,7 +78,7 @@ def list_facilities(
 
     ref_lat, ref_lng = lat, lng
     if ref_lat is None and ref_lng is None:
-        key = (district or "mandya").strip().lower()
+        key = (canonical_dist or district or "mandya").strip().lower()
         centroid = DISTRICT_CENTROIDS.get(key) or DISTRICT_CENTROIDS["mandya"]
         ref_lat, ref_lng = centroid[0], centroid[1]
 

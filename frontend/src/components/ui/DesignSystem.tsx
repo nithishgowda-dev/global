@@ -42,14 +42,14 @@ export function Badge({
   );
 }
 
-export function AudioLabel({ text }: { text: string }) {
+export function AudioLabel({ text, langCode }: { text: string; langCode?: string }) {
   const { t } = useTranslation();
   const { speak, ttsSupported, lowDataMode } = useApp();
   if (!ttsSupported || lowDataMode) return null;
   return (
     <button
       type="button"
-      onClick={() => speak(text)}
+      onClick={() => speak(text, langCode)}
       aria-label={`${t('app.listenLabel')}: ${text}`}
       className="inline-flex min-h-[48px] min-w-[48px] items-center justify-center gap-1 rounded-xl border border-teal/40 bg-mint px-3 py-2 text-sm font-semibold text-primary hover:bg-emerald-100"
     >

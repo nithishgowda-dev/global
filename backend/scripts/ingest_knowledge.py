@@ -5,6 +5,7 @@ from app.db.base import Base
 from app.db.models import KnowledgeDocument
 from app.db.session import SessionLocal, engine
 from app.services.rag_service import upsert_document_chunks, validate_publisher
+from scripts.illness_knowledge import expand_illness_seed_docs
 
 CURATED_SEED_DOCS = [
     {
@@ -309,7 +310,7 @@ TRANSLATED_SUMMARIES: dict[str, dict[str, tuple[str, str]]] = {
 
 
 def _build_all_seed_docs() -> list[dict]:
-    """Expand CURATED_SEED_DOCS into all supported languages sharing verified metadata."""
+    """Expand CURATED_SEED_DOCS and comprehensive human illness guides into all 6 languages."""
     docs = list(CURATED_SEED_DOCS)
     for base_doc in CURATED_SEED_DOCS:
         translations = TRANSLATED_SUMMARIES.get(base_doc["source_url"], {})
@@ -322,6 +323,7 @@ def _build_all_seed_docs() -> list[dict]:
                     "summary_body": localized_body,
                 }
             )
+    docs.extend(expand_illness_seed_docs())
     return docs
 
 
@@ -333,29 +335,27 @@ def ingest_seed_knowledge(db: Session | None = None) -> dict:
     try:
         added = 0
         chunks_total = 0
+        existing_map = {
+            (d.source_url, d.language, d.version): d
+            for d in db.query(KnowledgeDocument).all()
+        }
         for item in _build_all_seed_docs():
             validate_publisher(item["publisher"])
-            existing = (
-                db.query(KnowledgeDocument)
-                .filter(
-                    KnowledgeDocument.source_url == item["source_url"],
-                    KnowledgeDocument.language == item["language"],
-                    KnowledgeDocument.version == item["version"],
-                )
-                .first()
-            )
+            key = (item["source_url"], item["language"], item["version"])
+            existing = existing_map.get(key)
             if existing:
                 existing.title = item["title"]
                 existing.summary_body = item["summary_body"]
                 existing.license_note = item["license_note"]
-                db.commit()
                 doc = existing
             else:
                 doc = KnowledgeDocument(**item)
                 db.add(doc)
-                db.commit()
+                db.flush()
+                existing_map[key] = doc
                 added += 1
-            chunks_total += upsert_document_chunks(db, doc)
+            chunks_total += upsert_document_chunks(db, doc, commit=False)
+        db.commit()
         return {"documents_added": added, "chunks_upserted": chunks_total}
     finally:
         if own:

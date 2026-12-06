@@ -1,3 +1,4 @@
+import re
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -26,6 +27,30 @@ from app.db.models import (
 logger = get_logger("auth_service")
 
 
+def normalize_phone(phone: str) -> str:
+    """Normalize common Indian mobile inputs (10-digit, 0-prefix, 91-prefix, spaces) to +91XXXXXXXXXX."""
+    stripped = re.sub(r"[\s\-()]+", "", phone.strip())
+    digits = re.sub(r"\D", "", stripped)
+    if len(digits) == 10 and digits[0] in "6789":
+        return f"+91{digits}"
+    if len(digits) == 11 and digits.startswith("0") and digits[1] in "6789":
+        return f"+91{digits[1:]}"
+    if len(digits) == 12 and digits.startswith("91") and digits[2] in "6789":
+        return f"+{digits}"
+    return stripped
+
+
+def phone_lookup_hashes(phone: str) -> list[str]:
+    """Return all plausible lookup hashes (canonical + raw + 10-digit bare) for a phone input."""
+    stripped = re.sub(r"[\s\-()]+", "", phone.strip())
+    canonical = normalize_phone(phone)
+    candidates = {phone.strip(), stripped, canonical}
+    digits = re.sub(r"\D", "", canonical)
+    if len(digits) == 12 and digits.startswith("91"):
+        candidates.add(digits[2:])
+    return [crypto_service.hash_identifier(c) for c in candidates if c]
+
+
 def _send_sms_otp(phone: str, code: str, purpose: str) -> bool:
     settings = get_settings()
     if settings.SMS_PROVIDER == "demo":
@@ -41,7 +66,8 @@ def _send_sms_otp(phone: str, code: str, purpose: str) -> bool:
 
 def request_otp(db: Session, phone: str, purpose: str) -> dict:
     settings = get_settings()
-    phone_hash = crypto_service.hash_identifier(phone)
+    canonical_phone = normalize_phone(phone)
+    phone_hash = crypto_service.hash_identifier(canonical_phone)
     code = f"{secrets.randbelow(1_000_000):06d}"
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.OTP_EXPIRE_MINUTES)
 
@@ -54,7 +80,7 @@ def request_otp(db: Session, phone: str, purpose: str) -> dict:
     )
     db.add(otp_row)
     db.commit()
-    _send_sms_otp(phone, code, purpose)
+    _send_sms_otp(canonical_phone, code, purpose)
     return {
         "sent": True,
         "demo_mode": settings.SMS_PROVIDER == "demo",
@@ -63,12 +89,12 @@ def request_otp(db: Session, phone: str, purpose: str) -> dict:
 
 
 def consume_otp(db: Session, phone: str, otp: str, purpose: str) -> None:
-    phone_hash = crypto_service.hash_identifier(phone)
+    hashes = phone_lookup_hashes(phone)
     now = datetime.now(timezone.utc)
     record = (
         db.query(OtpCode)
         .filter(
-            OtpCode.phone_hash == phone_hash,
+            OtpCode.phone_hash.in_(hashes),
             OtpCode.purpose == purpose,
             OtpCode.consumed_at.is_(None),
         )
@@ -183,14 +209,19 @@ def authenticate_staff(db: Session, email: str, password: str, totp_code: str | 
 
 
 def authenticate_phone_user(db: Session, phone: str, password: str) -> User:
-    phone_hash = crypto_service.hash_identifier(phone.strip())
+    hashes = phone_lookup_hashes(phone)
     user = (
         db.query(User)
-        .filter(User.phone_hash == phone_hash, User.is_deleted.is_(False))
+        .filter(User.phone_hash.in_(hashes), User.is_deleted.is_(False))
         .first()
     )
-    if not user or not user.password_hash or not verify_secret(user.password_hash, password):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid mobile number or PIN/password")
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="No account found for this mobile number. Please register first or use a demo account.",
+        )
+    if not user.password_hash or not verify_secret(user.password_hash, password):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect PIN or password")
     if user.role not in ("patient", "caregiver", "health_worker"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid role for phone login")
     if not user.is_active:
@@ -209,14 +240,16 @@ def register_patient_or_caregiver(db: Session, payload, client_ip: str | None) -
     elif not payload.password:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="PIN or password is required")
 
-    phone_hash = crypto_service.hash_identifier(payload.phone.strip())
-    if db.query(User).filter(User.phone_hash == phone_hash).first():
+    canonical_phone = normalize_phone(payload.phone)
+    lookup_hashes = phone_lookup_hashes(payload.phone)
+    if db.query(User).filter(User.phone_hash.in_(lookup_hashes)).first():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Phone already registered")
 
+    phone_hash = crypto_service.hash_identifier(canonical_phone)
     user = User(
         role=payload.role,
         phone_hash=phone_hash,
-        phone_enc=crypto_service.encrypt_str(payload.phone.strip()),
+        phone_enc=crypto_service.encrypt_str(canonical_phone),
         password_hash=hash_secret(payload.password) if payload.password else None,
         full_name=payload.full_name,
         preferred_language=payload.preferred_language,

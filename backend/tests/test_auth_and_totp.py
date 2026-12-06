@@ -111,3 +111,12 @@ def test_direct_phone_pin_registration_and_login_without_otp(test_ctx):
     ok_pin = client.post("/api/v1/auth/login/phone", json={"phone": "8217859673", "password": "1234"})
     assert ok_pin.status_code == 200
     assert ok_pin.json()["user"]["full_name"] == "Jaffer"
+
+    # Cross-format Indian mobile normalization (+91, spaces, 0-prefix) works seamlessly
+    ok_prefixed = client.post("/api/v1/auth/login/phone", json={"phone": "+91 82178 59673", "password": "1234"})
+    assert ok_prefixed.status_code == 200
+    assert ok_prefixed.json()["user"]["full_name"] == "Jaffer"
+
+    missing = client.post("/api/v1/auth/login/phone", json={"phone": "+917000000099", "password": "1234"})
+    assert missing.status_code == 401
+    assert "register" in missing.json()["detail"].lower()

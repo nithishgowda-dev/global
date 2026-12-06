@@ -131,6 +131,13 @@ class SchemeCreateIn(BaseModel):
     last_checked_at: date
 
 
+class SchemeTranslationOut(BaseModel):
+    title: str
+    summary: str
+    eligibility: str
+    benefits: str
+
+
 class SchemeOut(BaseModel):
     id: str
     slug: str
@@ -144,3 +151,4 @@ class SchemeOut(BaseModel):
     publisher: str
     last_checked_at: date
     is_active: bool
+    translations: dict[str, SchemeTranslationOut] = {}

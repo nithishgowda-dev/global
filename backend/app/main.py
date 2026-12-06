@@ -6,6 +6,7 @@ from app.core.audit import register_audit_immutability
 from app.core.config import get_settings
 from app.db.base import Base
 from app.db.session import engine
+from app.services.llm_adapter import effective_llm_provider
 from app.services.scheduler import start_reminder_scheduler, stop_reminder_scheduler
 
 settings = get_settings()
@@ -52,22 +53,24 @@ async def add_security_headers(request: Request, call_next) -> Response:
 
 @app.get("/health")
 def health():
+    llm_used = effective_llm_provider(settings)
     return {
         "status": "ok",
         "env": settings.APP_ENV,
-        "demo_mode": settings.LLM_PROVIDER == "demo" or settings.SMS_PROVIDER == "demo",
+        "demo_mode": llm_used == "demo" or settings.SMS_PROVIDER == "demo",
         "sms_provider": settings.SMS_PROVIDER,
-        "llm_provider": settings.LLM_PROVIDER,
+        "llm_provider": llm_used,
     }
 
 
 @app.get("/api/v1/meta/capabilities")
 def capabilities():
+    llm_used = effective_llm_provider(settings)
     return {
-        "llm_provider": settings.LLM_PROVIDER,
+        "llm_provider": llm_used,
         "sms_enabled": settings.SMS_PROVIDER != "demo",
         "server_voice_enabled": settings.SERVER_VOICE_ENABLED,
-        "demo_mode": settings.LLM_PROVIDER == "demo",
+        "demo_mode": llm_used == "demo",
     }
 
 

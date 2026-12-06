@@ -231,3 +231,49 @@ def test_health_camps_and_schemes_workflow(test_ctx, capsys):
     hi_list = client.get("/api/v1/schemes?lang=hi-IN")
     assert hi_list.status_code == 200
     assert "आयुष्मान भारत" in hi_list.json()[0]["title"]
+
+
+def test_all_31_karnataka_districts_supported_and_seeded(test_ctx):
+    from scripts.seed_data import ensure_karnataka_district_facilities
+
+    client = test_ctx["client"]
+    ensure_karnataka_district_facilities(test_ctx["db"])
+
+    dists = client.get("/api/v1/facilities/districts")
+    assert dists.status_code == 200
+    names = [d["name"] for d in dists.json()]
+    assert len(names) == 31
+    for expected in ("Bagalkote", "Belagavi", "Bengaluru Urban", "Dakshina Kannada", "Kalaburagi", "Mandya", "Mysuru", "Tumakuru", "Udupi", "Vijayanagara"):
+        assert expected in names
+
+    # Alias lookup ('Tumkur' -> 'Tumakuru') and geocoding work
+    tumkur_res = client.get("/api/v1/facilities?district=Tumkur")
+    assert tumkur_res.status_code == 200
+    assert any(f["district"] == "Tumakuru" for f in tumkur_res.json())
+
+    geo_belagavi = client.get("/api/v1/facilities/geocode?q=Belagavi")
+    assert geo_belagavi.status_code == 200
+    assert "Belagavi" in geo_belagavi.json()["display_name"]
+
+
+def test_schemes_return_all_6_languages_when_seeded(test_ctx):
+    from scripts.seed_data import seed_all
+
+    client = test_ctx["client"]
+    seed_all(test_ctx["db"])
+
+    for lang_code, marker in [
+        ("en-IN", "Ayushman Bharat"),
+        ("hi-IN", "आयुष्मान भारत"),
+        ("kn-IN", "ಆಯುಷ್ಮಾನ್ ಭಾರತ್"),
+        ("ta-IN", "ஆயுஷ்மான் பாரத்"),
+        ("te-IN", "ఆయుష్మాన్ భారత్"),
+        ("ml-IN", "ആയുഷ്മാൻ ഭാരത്"),
+    ]:
+        res = client.get(f"/api/v1/schemes?lang={lang_code}")
+        assert res.status_code == 200
+        rows = res.json()
+        assert len(rows) >= 5
+        pmjay = next(x for x in rows if x["slug"] == "pm-jay")
+        assert marker in pmjay["title"]
+        assert set(pmjay["translations"].keys()) == {"en-IN", "hi-IN", "kn-IN", "ta-IN", "te-IN", "ml-IN"}

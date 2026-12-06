@@ -29,7 +29,7 @@ interface AppContextValue {
   ttsLangVoiceAvailable: boolean;
   voiceSupportNote: string | null;
   isListening: boolean;
-  speak: (text: string) => void;
+  speak: (text: string, overrideLang?: string) => void;
   startListening: (onText: (text: string) => void) => void;
   stopListening: () => void;
 }
@@ -130,11 +130,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [sharedDeviceMode]);
 
-  const speak = (text: string) => {
-    if (!ttsSupported || lowDataMode) return;
+  const speak = (text: string, overrideLang?: string) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || lowDataMode) return;
     window.speechSynthesis.cancel();
+    const targetLang = overrideLang || i18n.language || 'en-IN';
     const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = i18n.language || 'en-IN';
+    utter.lang = targetLang;
+    const voices = window.speechSynthesis.getVoices();
+    const baseLang = targetLang.split('-')[0].toLowerCase();
+    const matchedVoice =
+      voices.find((v) => v.lang.toLowerCase() === targetLang.toLowerCase()) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith(baseLang));
+    if (matchedVoice) {
+      utter.voice = matchedVoice;
+    }
     window.speechSynthesis.speak(utter);
   };
 

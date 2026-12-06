@@ -4,9 +4,11 @@ from app.core.audit import record_audit
 from app.core.rbac import require_csrf_if_cookie, require_roles
 from app.db.models import GovernmentScheme, User
 from app.db.session import get_db
-from app.schemas.community import SchemeCreateIn, SchemeOut
+from app.schemas.community import SchemeCreateIn, SchemeOut, SchemeTranslationOut
 
 router = APIRouter(prefix="/schemes", tags=["government-schemes"])
+
+SUPPORTED_SCHEME_LANGUAGES = ("en-IN", "hi-IN", "kn-IN", "ta-IN", "te-IN", "ml-IN")
 
 
 def _pick_lang(mapping: dict, lang: str) -> str:
@@ -14,19 +16,33 @@ def _pick_lang(mapping: dict, lang: str) -> str:
 
 
 def _to_out(s: GovernmentScheme, lang: str) -> SchemeOut:
+    title_map = s.title_i18n or {}
+    summary_map = s.summary_i18n or {}
+    elig_map = s.eligibility_i18n or {}
+    ben_map = s.benefits_i18n or {}
+    translations = {
+        code: SchemeTranslationOut(
+            title=_pick_lang(title_map, code),
+            summary=_pick_lang(summary_map, code),
+            eligibility=_pick_lang(elig_map, code),
+            benefits=_pick_lang(ben_map, code),
+        )
+        for code in SUPPORTED_SCHEME_LANGUAGES
+    }
     return SchemeOut(
         id=s.id,
         slug=s.slug,
-        title=_pick_lang(s.title_i18n or {}, lang),
-        summary=_pick_lang(s.summary_i18n or {}, lang),
-        eligibility=_pick_lang(s.eligibility_i18n or {}, lang),
-        benefits=_pick_lang(s.benefits_i18n or {}, lang),
+        title=_pick_lang(title_map, lang),
+        summary=_pick_lang(summary_map, lang),
+        eligibility=_pick_lang(elig_map, lang),
+        benefits=_pick_lang(ben_map, lang),
         level=s.level,
         state_name=s.state_name,
         official_url=s.official_url,
         publisher=s.publisher,
         last_checked_at=s.last_checked_at,
         is_active=s.is_active,
+        translations=translations,
     )
 
 

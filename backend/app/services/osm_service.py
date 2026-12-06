@@ -4,16 +4,80 @@ from threading import Lock
 import httpx
 from app.core.config import get_settings
 
+KARNATAKA_DISTRICT_CENTROIDS: dict[str, tuple[float, float, str]] = {
+    "Bagalkote": (16.1691, 75.6615, "Bagalkote, Karnataka, India"),
+    "Ballari": (15.1394, 76.9214, "Ballari, Karnataka, India"),
+    "Belagavi": (15.8497, 74.4977, "Belagavi, Karnataka, India"),
+    "Bengaluru Rural": (13.2846, 77.5290, "Bengaluru Rural, Karnataka, India"),
+    "Bengaluru Urban": (12.9716, 77.5946, "Bengaluru Urban, Karnataka, India"),
+    "Bidar": (17.9104, 77.5199, "Bidar, Karnataka, India"),
+    "Chamarajanagara": (11.9261, 76.9437, "Chamarajanagara, Karnataka, India"),
+    "Chikkaballapura": (13.4355, 77.7315, "Chikkaballapura, Karnataka, India"),
+    "Chikkamagaluru": (13.3161, 75.7720, "Chikkamagaluru, Karnataka, India"),
+    "Chitradurga": (14.2251, 76.3980, "Chitradurga, Karnataka, India"),
+    "Dakshina Kannada": (12.9141, 74.8560, "Dakshina Kannada (Mangaluru), Karnataka, India"),
+    "Davanagere": (14.4644, 75.9218, "Davanagere, Karnataka, India"),
+    "Dharwad": (15.4589, 75.0078, "Dharwad, Karnataka, India"),
+    "Gadag": (15.4315, 75.6355, "Gadag, Karnataka, India"),
+    "Hassan": (13.0072, 76.0962, "Hassan, Karnataka, India"),
+    "Haveri": (14.7951, 75.3991, "Haveri, Karnataka, India"),
+    "Kalaburagi": (17.3297, 76.8343, "Kalaburagi, Karnataka, India"),
+    "Kodagu": (12.4244, 75.7382, "Kodagu (Madikeri), Karnataka, India"),
+    "Kolar": (13.1362, 78.1291, "Kolar, Karnataka, India"),
+    "Koppal": (15.3452, 76.1548, "Koppal, Karnataka, India"),
+    "Mandya": (12.5218, 76.8951, "Mandya, Karnataka, India"),
+    "Mysuru": (12.2958, 76.6394, "Mysuru, Karnataka, India"),
+    "Raichur": (16.2120, 77.3439, "Raichur, Karnataka, India"),
+    "Ramanagara": (12.7150, 77.2813, "Ramanagara, Karnataka, India"),
+    "Shivamogga": (13.9299, 75.5681, "Shivamogga, Karnataka, India"),
+    "Tumakuru": (13.3392, 77.1140, "Tumakuru, Karnataka, India"),
+    "Udupi": (13.3409, 74.7421, "Udupi, Karnataka, India"),
+    "Uttara Kannada": (14.8091, 74.1297, "Uttara Kannada (Karwar), Karnataka, India"),
+    "Vijayanagara": (15.2689, 76.3909, "Vijayanagara (Hosapete), Karnataka, India"),
+    "Vijayapura": (16.8302, 75.7100, "Vijayapura, Karnataka, India"),
+    "Yadgir": (16.7702, 77.1376, "Yadgir, Karnataka, India"),
+}
+
+DISTRICT_ALIASES: dict[str, str] = {
+    "bagalkot": "Bagalkote",
+    "bellary": "Ballari",
+    "belgaum": "Belagavi",
+    "bangalore": "Bengaluru Urban",
+    "bengaluru": "Bengaluru Urban",
+    "chamarajanagar": "Chamarajanagara",
+    "chikkaballapur": "Chikkaballapura",
+    "chikmagalur": "Chikkamagaluru",
+    "mangalore": "Dakshina Kannada",
+    "mangaluru": "Dakshina Kannada",
+    "davangere": "Davanagere",
+    "hubli": "Dharwad",
+    "hubballi": "Dharwad",
+    "gulbarga": "Kalaburagi",
+    "coorg": "Kodagu",
+    "madikeri": "Kodagu",
+    "mysore": "Mysuru",
+    "ramanagar": "Ramanagara",
+    "shimoga": "Shivamogga",
+    "tumkur": "Tumakuru",
+    "karwar": "Uttara Kannada",
+    "sirsi": "Uttara Kannada",
+    "hospet": "Vijayanagara",
+    "hosapete": "Vijayanagara",
+    "bijapur": "Vijayapura",
+}
+
 DISTRICT_CENTROIDS: dict[str, tuple[float, float, str]] = {
-    "mandya": (12.5218, 76.8951, "Mandya, Karnataka, India"),
+    **{name.lower(): coords for name, coords in KARNATAKA_DISTRICT_CENTROIDS.items()},
+    **{alias: KARNATAKA_DISTRICT_CENTROIDS[canonical] for alias, canonical in DISTRICT_ALIASES.items()},
     "maddur": (12.5842, 77.0449, "Maddur, Mandya, Karnataka, India"),
-    "hassan": (13.0072, 76.0962, "Hassan, Karnataka, India"),
-    "tumkur": (13.3392, 77.1140, "Tumkur, Karnataka, India"),
-    "mysuru": (12.2958, 76.6394, "Mysuru, Karnataka, India"),
-    "bengaluru rural": (13.2846, 77.5290, "Bengaluru Rural, Karnataka, India"),
     "lucknow": (26.8467, 80.9462, "Lucknow, Uttar Pradesh, India"),
     "varanasi": (25.3176, 82.9739, "Varanasi, Uttar Pradesh, India"),
 }
+
+
+def canonical_district_name(raw: str) -> str:
+    cleaned = raw.strip()
+    return DISTRICT_ALIASES.get(cleaned.lower(), cleaned)
 
 _GEOCODE_CACHE: dict[str, tuple[float, dict]] = {}
 _CACHE_TTL_SECONDS = 3600.0

@@ -1,3 +1,7 @@
+import os
+
+os.environ.setdefault("MEDLINEPLUS_LIVE_ENABLED", "false")
+
 from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient

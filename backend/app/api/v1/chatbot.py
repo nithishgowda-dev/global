@@ -16,8 +16,20 @@ from app.schemas.chat import (
     CitationOut,
     LocalizedAnswerOut,
 )
-from app.services.llm_adapter import format_demo_grounded_reply, generate_grounded_reply
-from app.services.rag_service import get_refusal_message, resolve_chunks_for_language, retrieve_approved_chunks
+from app.services.llm_adapter import (
+    effective_llm_provider,
+    format_demo_grounded_reply,
+    generate_general_health_gemini_reply,
+    generate_grounded_reply,
+    generate_medlineplus_health_reply,
+    is_likely_health_query,
+)
+from app.services.rag_service import (
+    _expand_multilingual_query,
+    get_refusal_message,
+    resolve_chunks_for_language,
+    retrieve_approved_chunks,
+)
 from app.services.triage_service import TRIAGE_MESSAGES, detect_red_flag
 
 SUPPORTED_CHAT_LANGUAGES = ("en-IN", "hi-IN", "kn-IN", "ta-IN", "te-IN", "ml-IN")
@@ -72,6 +84,166 @@ def _get_patient_id(db: Session, user: User) -> str | None:
     return pat.id if pat else None
 
 
+def _is_followup_health_question(query: str) -> bool:
+    if is_likely_health_query(query):
+        return True
+    q = query.lower()
+    return any(
+        w in q
+        for w in (
+            "what to do",
+            "what should i do",
+            "give me a solution",
+            "solution",
+            "home care",
+            "prevent",
+            "avoid",
+            "how long",
+            "how many days",
+            "when should",
+            "why does it",
+            "for this",
+            "about this",
+            "more details",
+            "क्या करें",
+            "उपाय",
+            "ಏನು ಮಾಡಬೇಕು",
+            "ಪರಿಹಾರ",
+            "என்ன செய்வது",
+            "ఏమి చేయాలి",
+            "എന്തുചെയ്യണം",
+        )
+    )
+
+
+def _extract_last_user_topic(history_snippets: list[str] | None, current_query: str) -> str | None:
+    if not history_snippets:
+        return None
+    for item in reversed(history_snippets):
+        if item.startswith("user:"):
+            prev = item[5:].strip()
+            if prev and prev.lower() != current_query.strip().lower():
+                return prev
+    return None
+
+
+def _run_rag_or_gemini_chat(
+    db: Session,
+    *,
+    query: str,
+    language: str,
+    history_snippets: list[str] | None = None,
+) -> tuple[str, list[dict], float, str, str | None, dict[str, LocalizedAnswerOut]]:
+    prev_topic = _extract_last_user_topic(history_snippets, query)
+    is_pure_followup = bool(
+        prev_topic
+        and _is_followup_health_question(query)
+        and _expand_multilingual_query(query) == query
+    )
+    if is_pure_followup:
+        effective_query = f"{prev_topic} {query}"
+        chunks, confidence = retrieve_approved_chunks(db, query=effective_query, language=language, top_k=3)
+    else:
+        effective_query = query
+        chunks, confidence = retrieve_approved_chunks(db, query=query, language=language, top_k=3)
+        if not chunks and _is_followup_health_question(query) and prev_topic:
+            effective_query = f"{prev_topic} {query}"
+            chunks, confidence = retrieve_approved_chunks(
+                db, query=effective_query, language=language, top_k=3
+            )
+
+    if not chunks:
+        gemini_general = generate_general_health_gemini_reply(
+            query=query,
+            language=language,
+            history_snippets=history_snippets,
+        )
+        if gemini_general:
+            reply_text, provider_used, note = gemini_general
+            return reply_text, [], confidence, provider_used, note, {}
+
+        expanded_search = _expand_multilingual_query(effective_query)
+        medline = generate_medlineplus_health_reply(
+            query=effective_query,
+            language=language,
+            search_term=expanded_search,
+        )
+        if medline:
+            reply_text, citations, provider_used, note = medline
+            citation_objs = [CitationOut(**c) for c in citations]
+            translations = {
+                lang: LocalizedAnswerOut(reply=reply_text, citations=citation_objs)
+                for lang in SUPPORTED_CHAT_LANGUAGES
+            }
+            return reply_text, citations, confidence, provider_used, note, translations
+
+        return get_refusal_message(language), [], confidence, "rag_threshold_refusal", None, _all_refusal_translations()
+
+    reply_text, provider_used, note = generate_grounded_reply(
+        query=effective_query,
+        language=language,
+        chunks=chunks,
+        history_snippets=history_snippets,
+    )
+    citations = [
+        {"title": c["title"], "publisher": c["publisher"], "source_url": c["source_url"]}
+        for c in chunks
+    ]
+    translations = _all_grounded_translations(
+        db,
+        chunks,
+        primary_lang=language,
+        primary_reply=reply_text,
+    )
+    return reply_text, citations, confidence, provider_used, note, translations
+
+
+@router.post("/public", response_model=ChatMessageOut)
+def send_public_chat_message(
+    payload: ChatMessageIn,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Rate-limited guest chat endpoint using red-flag triage, curated RAG, and Gemini/MedlinePlus without storing PHI."""
+    client_host = request.client.host if request.client else "unknown"
+    check_rate_limit(f"chat:public:{client_host}", limit=30, window_seconds=60)
+    session_id = payload.session_id or str(uuid.uuid4())
+    active_llm = effective_llm_provider()
+
+    red_flag = detect_red_flag(payload.message, payload.language)
+    if red_flag:
+        return ChatMessageOut(
+            session_id=session_id,
+            reply=red_flag["message"],
+            red_flag_triggered=True,
+            emergency_numbers=red_flag["emergency_numbers"],
+            citations=[],
+            retrieval_confidence=None,
+            demo_mode=active_llm == "demo",
+            llm_provider_used="triage_rules",
+            translations=_all_red_flag_translations(),
+        )
+
+    history_snippets = [f"user: {h}" for h in payload.history[-6:]] or None
+    reply_text, citations, confidence, provider_used, note, translations = _run_rag_or_gemini_chat(
+        db,
+        query=payload.message,
+        language=payload.language,
+        history_snippets=history_snippets,
+    )
+    return ChatMessageOut(
+        session_id=session_id,
+        reply=reply_text,
+        red_flag_triggered=False,
+        citations=[CitationOut(**c) for c in citations],
+        retrieval_confidence=confidence,
+        demo_mode=provider_used == "demo" or active_llm == "demo",
+        llm_provider_used=provider_used,
+        third_party_provider_note=note,
+        translations=translations,
+    )
+
+
 @router.post("/message", response_model=ChatMessageOut)
 def send_chat_message(
     payload: ChatMessageIn,
@@ -83,6 +255,7 @@ def send_chat_message(
     check_rate_limit(f"chat:{actor.id}", limit=30, window_seconds=60)
     session_id = payload.session_id or str(uuid.uuid4())
     patient_id = _get_patient_id(db, actor)
+    active_llm = effective_llm_provider()
 
     db.add(
         ChatHistory(
@@ -130,7 +303,7 @@ def send_chat_message(
             emergency_numbers=red_flag["emergency_numbers"],
             citations=[],
             retrieval_confidence=None,
-            demo_mode=get_settings().LLM_PROVIDER == "demo",
+            demo_mode=active_llm == "demo",
             llm_provider_used="triage_rules",
             translations=_all_red_flag_translations(),
         )
@@ -150,31 +323,13 @@ def send_chat_message(
         f"{r.role}: {crypto_service.decrypt_str(r.message_enc) or ''}" for r in prev_rows[-6:]
     ]
 
-    # 3. Retrieve ONLY from approved curated documents
-    chunks, confidence = retrieve_approved_chunks(db, query=payload.message, language=payload.language, top_k=3)
-    if not chunks:
-        reply_text = get_refusal_message(payload.language)
-        citations: list[dict] = []
-        provider_used = "rag_threshold_refusal"
-        note = None
-        translations = _all_refusal_translations()
-    else:
-        reply_text, provider_used, note = generate_grounded_reply(
-            query=payload.message,
-            language=payload.language,
-            chunks=chunks,
-            history_snippets=history_snippets,
-        )
-        citations = [
-            {"title": c["title"], "publisher": c["publisher"], "source_url": c["source_url"]}
-            for c in chunks
-        ]
-        translations = _all_grounded_translations(
-            db,
-            chunks,
-            primary_lang=payload.language,
-            primary_reply=reply_text,
-        )
+    # 3. Retrieve ONLY from approved curated documents (or Gemini health education if enabled)
+    reply_text, citations, confidence, provider_used, note, translations = _run_rag_or_gemini_chat(
+        db,
+        query=payload.message,
+        language=payload.language,
+        history_snippets=history_snippets,
+    )
 
     db.add(
         ChatHistory(
@@ -208,7 +363,7 @@ def send_chat_message(
         red_flag_triggered=False,
         citations=[CitationOut(**c) for c in citations],
         retrieval_confidence=confidence,
-        demo_mode=provider_used == "demo" or get_settings().LLM_PROVIDER == "demo",
+        demo_mode=provider_used == "demo" or active_llm == "demo",
         llm_provider_used=provider_used,
         third_party_provider_note=note,
         translations=translations,
